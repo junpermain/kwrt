@@ -12,9 +12,12 @@
 #
 # 内置修复（来自 .119 实机编译踩坑）：
 #   1. kconfig NEW 符号杀手：diy.sh 引入 ImmortalWrt video.mk + lede hack
-#      补丁，其内核符号（IR_*、MITIGATION_VMSCAPE、CRYPTO_XTS_AES_SYNC 等）
-#      不在 OpenWrt 配置树中，无人值守 syncconfig 弹提示即失败。
-#      → 批量登记 ImmortalWrt+lede 符号 + 双跑 kernel_oldconfig。
+#      补丁，其内核符号（IR_*、MITIGATION_VMSCAPE、MITIGATION_TSA、
+#      CRYPTO_XTS_AES_SYNC 等）不在 OpenWrt 配置树中，无人值守
+#      syncconfig 弹提示即失败。
+#      → configs/ 目录存放 .119 实机编译通过的金标准内核配置
+#        (generic/x86/mt7621/bcm53xx)，云端直接覆盖 + 上游符号补齐兜底
+#        + 双跑 kernel_oldconfig。
 #   2. libnftnl fullcone 补丁改 Makefile.am 触发 automake 重生成 →
 #      依赖必须含 automake(1.17)/autoconf/libtool。
 #   3. codeload 不支持断点续传 → git clone 拉源码。
@@ -168,16 +171,28 @@ jobs:
           fi
           make defconfig
 
-      - name: Fix kernel Kconfig symbols (NEW prompt killer)
+      - name: Checkout verified kernel configs (golden, from .119)
+        uses: actions/checkout@v4
+        with:
+          path: myrepo
+
+      - name: Apply golden kernel configs + seed upstream symbols
         working-directory: owrt-src
         run: |
-          # ImmortalWrt video.mk + lede hack 补丁引入的符号，OpenWrt 配置树没登记
+          TGT="${{ steps.tgt.outputs.dir }}"
+          # ① 金标准覆盖（.119 实机编译通过版，含 MITIGATION_VMSCAPE/TSA 等）
+          cp -f ../myrepo/configs/generic/config-6.12 target/linux/generic/config-6.12
+          case "$TGT" in
+            x86_64)        cp -f ../myrepo/configs/x86/config-6.12          target/linux/x86/config-6.12 ;;
+            ramips_mt7621) cp -f ../myrepo/configs/ramips_mt7621/config-6.12 target/linux/ramips/mt7621/config-6.12 ;;
+            bcm53xx)       cp -f ../myrepo/configs/bcm53xx/config-6.12      target/linux/bcm53xx/config-6.12 ;;
+          esac
+          # ② 上游符号补齐兜底（金标准之后内核升级出新符号时仍能接住）
           curl -s -o /tmp/imm_cfg https://raw.githubusercontent.com/immortalwrt/immortalwrt/openwrt-25.12/target/linux/generic/config-6.12
           curl -s -o /tmp/lede_cfg https://raw.githubusercontent.com/coolsnowwolf/lede/master/target/linux/generic/config-6.12
-          comm -13 <(sort target/linux/generic/config-6.12) \
-                   <(sort -u /tmp/imm_cfg /tmp/lede_cfg) >> target/linux/generic/config-6.12
+          [ -s /tmp/imm_cfg ] && grep -q CONFIG /tmp/imm_cfg && comm -13 <(sort target/linux/generic/config-6.12) <(sort -u /tmp/imm_cfg /tmp/lede_cfg) >> target/linux/generic/config-6.12 || true
           sort -u target/linux/generic/config-6.12 -o target/linux/generic/config-6.12
-          # x86 专属：lede 999-Add-xtsproxy 补丁的符号
+          # ③ x86 专属：lede 999-Add-xtsproxy 补丁的符号
           grep -q "XTS_AES_SYNC" target/linux/x86/config-6.12 2>/dev/null || \
             echo "# CONFIG_CRYPTO_XTS_AES_SYNC is not set" >> target/linux/x86/config-6.12 2>/dev/null || true
 
