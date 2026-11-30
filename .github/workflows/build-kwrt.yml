@@ -37,6 +37,8 @@
 #   7. libnftnl fullcone 补丁改 Makefile.am 触发 automake 重生成，但
 #      Ubuntu runner 只有 automake 1.16，报 automake-1.17: command not
 #      found（run#9/#10 实证）。→ 从 GNU 源码装 automake 1.17。
+#   8. ramips_mt7621 默认全平台 245 台设备，16MB 闪存机型镜像超限
+#      → 未指定 only_device 时强制只编小米 AC2100。
 
 name: Build Kwrt
 
@@ -196,6 +198,15 @@ jobs:
             DEVTGT=$(grep -oE "CONFIG_TARGET_DEVICE_[a-z0-9_]*_DEVICE_${DEV}" .config | head -1 | sed "s/CONFIG_TARGET_DEVICE_//; s/_DEVICE_.*//")
             echo "CONFIG_TARGET_DEVICE_${DEVTGT}_DEVICE_${DEV}=y" >> .config
             echo "只编译设备: ${DEV} (target: ${DEVTGT})"
+          fi
+          # ramips_mt7621 默认 ALL_PROFILES=y 会生成平台下 245 台设备的镜像，
+          # 其中 16MB 闪存机型（DIR-1935-A1 等）装不下 OpenClash 全家桶，
+          # 打包报 kernel image is too big 导致整锅失败（.119 实机同款坑，run#12 复盘）。
+          # 未指定 only_device 时强制只编小米 AC2100，与 .119 实机配置一致。
+          if [ "$TGT" = "ramips_mt7621" ] && [ -z "${{ inputs.only_device }}" ]; then
+            sed -i '/CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_/d; /CONFIG_TARGET_ALL_PROFILES/d' .config
+            echo 'CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_xiaomi_mi-router-ac2100=y' >> .config
+            echo 'mt7621: 默认仅编译 xiaomi_mi-router-ac2100（避免 16MB 机型镜像超限）'
           fi
           make defconfig
 
