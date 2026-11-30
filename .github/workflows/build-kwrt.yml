@@ -21,6 +21,14 @@
 #   2. libnftnl fullcone 补丁改 Makefile.am 触发 automake 重生成 →
 #      依赖必须含 automake(1.17)/autoconf/libtool。
 #   3. codeload 不支持断点续传 → git clone 拉源码。
+#   4. kconfig EOF 杀手（2026-11-30 run#4-6 复盘）：Kwrt 骨架强制
+#      KERNEL_DEBUG_INFO_BTF=y 激活内核 DEBUG_INFO 菜单，菜单内未种过的
+#      符号（FRAME_WARN 等）变 NEW；oldconfig 遇 EOF 尚可用默认值续命，
+#      但编译期 syncconfig 遇 EOF 直接 Error 1 判死（x86 实证）。
+#      → 所有 kconfig 调用喂 `yes ''`（逐题答默认值并持久化），杜绝 EOF。
+#   5. vmlinux-btf 包（kiddin9 feed）对 MIPS 目标编译 shadow_btf_core.c
+#      时缺 -I arch/mips/include/asm/mach-generic，<spaces.h> 解析不到
+#      直接 Error 1（x86 无此依赖）。→ 编译前给包 Makefile 补 include。
 
 name: Build Kwrt
 
@@ -196,11 +204,32 @@ jobs:
           grep -q "XTS_AES_SYNC" target/linux/x86/config-6.12 2>/dev/null || \
             echo "# CONFIG_CRYPTO_XTS_AES_SYNC is not set" >> target/linux/x86/config-6.12 2>/dev/null || true
 
+      - name: Patch vmlinux-btf for MIPS (missing mach-generic include)
+        working-directory: owrt-src
+        run: |
+          P=feeds/kiddin9/vmlinux-btf/Makefile
+          if [ -f "$P" ] && ! grep -q "mach-generic" "$P"; then
+            python3 - "$P" <<'EOF'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = "-I$(LINUX_DIR)/arch/$(LINUX_KARCH)/include \\"
+          new = old + "\n\t-I$(LINUX_DIR)/arch/$(LINUX_KARCH)/include/asm/mach-generic \\"
+          assert old in s, "anchor line not found in " + p
+          s = s.replace(old, new, 1)
+          open(p, "w").write(s)
+          print("patched:", p)
+          EOF
+          else
+            echo "skip: $P 不存在或已含 mach-generic"
+          fi
+
       - name: Settle kernel config (kernel_oldconfig x2)
         working-directory: owrt-src
         run: |
-          make kernel_oldconfig || true
-          make kernel_oldconfig || true
+          # yes '': kconfig 每个提问答默认值并写回，非交互环境不再被 EOF 判死
+          yes '' | make kernel_oldconfig || true
+          yes '' | make kernel_oldconfig || true
 
       - name: Download sources
         working-directory: owrt-src
@@ -210,7 +239,8 @@ jobs:
       - name: Build
         working-directory: owrt-src
         run: |
-          make -j$(nproc) V=s
+          # yes '': 编译期 syncconfig 弹 NEW/依赖变化提问时答默认值，EOF 不再致命
+          yes '' | make -j$(nproc) V=s
 
       - name: Collect firmware
         if: always()
