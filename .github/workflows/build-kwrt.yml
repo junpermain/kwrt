@@ -29,6 +29,14 @@
 #   5. vmlinux-btf 包（kiddin9 feed）对 MIPS 目标编译 shadow_btf_core.c
 #      时缺 -I arch/mips/include/asm/mach-generic，<spaces.h> 解析不到
 #      直接 Error 1（x86 无此依赖）。→ 编译前给包 Makefile 补 include。
+#   6. kconfig abort 补丁杀手（run#8 复盘）：OpenWrt hack-6.12
+#      205-kconfig-abort-configuration-on-unset-symbol.patch 在 conf 里
+#      "stdin 非 tty 且 FAIL_ON_UNCONFIGURED=1"（.modules 目标上游强制导出）
+#      时对任何提问 exit(1)，根本不读 stdin——yes '' 完全无效。
+#      → 构建前删除该补丁，恢复"读 stdin 答默认值"标准行为。
+#   7. libnftnl fullcone 补丁改 Makefile.am 触发 automake 重生成，但
+#      Ubuntu runner 只有 automake 1.16，报 automake-1.17: command not
+#      found（run#9/#10 实证）。→ 从 GNU 源码装 automake 1.17。
 
 name: Build Kwrt
 
@@ -102,6 +110,18 @@ jobs:
             automake autoconf libtool
           sudo -E apt-get -qq autoremove --purge
           sudo -E apt-get -qq clean
+
+      - name: Install automake 1.17 (libnftnl fullcone regen needs it)
+        run: |
+          if ! command -v automake-1.17 >/dev/null; then
+            curl -fsSL -o /tmp/automake-1.17.tar.gz https://ftp.gnu.org/gnu/automake/automake-1.17.tar.gz
+            tar -xzf /tmp/automake-1.17.tar.gz -C /tmp
+            cd /tmp/automake-1.17
+            ./configure --prefix=/usr/local >/dev/null
+            make -j$(nproc) >/dev/null
+            sudo make install >/dev/null
+          fi
+          automake-1.17 --version | head -1
 
       - name: Clone OpenWrt source
         run: git clone https://github.com/openwrt/openwrt.git -b ${{ env.OWRT_BRANCH }} owrt-src
@@ -203,6 +223,10 @@ jobs:
           # ③ x86 专属：lede 999-Add-xtsproxy 补丁的符号
           grep -q "XTS_AES_SYNC" target/linux/x86/config-6.12 2>/dev/null || \
             echo "# CONFIG_CRYPTO_XTS_AES_SYNC is not set" >> target/linux/x86/config-6.12 2>/dev/null || true
+          # ④ 删除 kconfig abort 补丁：其 conf 修改在"stdin 非 tty +
+          #    FAIL_ON_UNCONFIGURED=1"时对任何提问 exit(1)（不读 stdin），
+          #    云端必死。删掉后 conf 读 stdin，由 yes '' 答默认值。
+          rm -f target/linux/generic/hack-*/205-kconfig-abort-configuration-on-unset-symbol.patch
 
       - name: Patch vmlinux-btf for MIPS (missing mach-generic include)
         working-directory: owrt-src
