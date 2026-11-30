@@ -39,6 +39,10 @@
 #      found（run#9/#10 实证）。→ 从 GNU 源码装 automake 1.17。
 #   8. ramips_mt7621 默认全平台 245 台设备，16MB 闪存机型镜像超限
 #      → 未指定 only_device 时强制只编小米 AC2100。
+#   9. 配置收敛杀手（run#14/#15 实证）：改 .config 用 sed 删行会让
+#      kernel_oldconfig 视作符号缺失反复 Restart config，配 `yes ''`
+#      无限喂输入即死循环卡死 1h+。→ 一律用 "=n / 显式 not set"
+#      写法；Settle 步骤再加 timeout 300s 兜底，绝不无限挂起。
 
 name: Build Kwrt
 
@@ -203,8 +207,11 @@ jobs:
           # 其中 16MB 闪存机型（DIR-1935-A1 等）装不下 OpenClash 全家桶，
           # 打包报 kernel image is too big 导致整锅失败（.119 实机同款坑，run#12 复盘）。
           # 未指定 only_device 时强制只编小米 AC2100，与 .119 实机配置一致。
+          # 关键：用 "置 n / 显式 not set" 而不是删行——删行会让 kernel_oldconfig
+          # 反复重启询问，配合 yes '' 无限喂输入就是死循环（run#14/#15 卡死 1h+ 实证）。
           if [ "$TGT" = "ramips_mt7621" ] && [ -z "${{ inputs.only_device }}" ]; then
-            sed -i '/CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_/d; /CONFIG_TARGET_ALL_PROFILES/d' .config
+            sed -i 's/^CONFIG_TARGET_ALL_PROFILES=y$/# CONFIG_TARGET_ALL_PROFILES is not set/' .config
+            sed -i 's/^\(CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_[a-z0-9_.-]*\)=y$/\1=n/' .config
             echo 'CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_xiaomi_mi-router-ac2100=y' >> .config
             echo 'mt7621: 默认仅编译 xiaomi_mi-router-ac2100（避免 16MB 机型镜像超限）'
           fi
@@ -261,10 +268,14 @@ jobs:
 
       - name: Settle kernel config (kernel_oldconfig x2)
         working-directory: owrt-src
+        timeout-minutes: 20
         run: |
           # yes '': kconfig 每个提问答默认值并写回，非交互环境不再被 EOF 判死
-          yes '' | make kernel_oldconfig || true
-          yes '' | make kernel_oldconfig || true
+          # timeout: kconfig 若因配置未收敛反复重启，5 分钟后强制结束而非挂死整个 job
+          for i in 1 2; do
+            timeout 300 sh -c "yes '' | make kernel_oldconfig" || \
+              echo "::warning::kernel_oldconfig pass $i did not finish cleanly (continuing)"
+          done
 
       - name: Download sources
         working-directory: owrt-src
