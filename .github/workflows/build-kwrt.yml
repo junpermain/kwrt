@@ -43,6 +43,10 @@
 #      kernel_oldconfig 视作符号缺失反复 Restart config，配 `yes ''`
 #      无限喂输入即死循环卡死 1h+。→ 一律用 "=n / 显式 not set"
 #      写法；Settle 步骤再加 timeout 300s 兜底，绝不无限挂起。
+#   10. LuCI 无 Web 服务（.119 实机 AC2100 刷机实证）：devices/common/.config
+#      带 luci-app-* 前端 lua 文件，但 uhttpd/luci 元包未显式选上时，
+#      固件有 LuCI 无 web server，80 端口不开、无 Web 管理页。
+#      → Configure 步骤显式补 CONFIG_PACKAGE_uhttpd=y + CONFIG_PACKAGE_luci=y。
 
 name: Build Kwrt
 
@@ -192,6 +196,13 @@ jobs:
             echo "CONFIG_PACKAGE_luci-app-openclash=y" >> .config
             echo "CONFIG_PACKAGE_kmod-tun=y" >> .config
           fi
+          # LuCI Web 界面承载：devices/common/.config 会带 luci-app-* 前端 lua 文件，
+          # 但 uhttpd（web server）与 luci 元包未显式选上时，固件只有 lua 文件而
+          # 无服务承载，80 端口不开、无 Web 管理页（.119 实机 run 实证：AC2100
+          # 刷入后 SSH 正常但 80 关闭，opkg 显示 luci-base/app 全在、独缺 uhttpd）。
+          # 显式补选，保证镜像自带 LuCI；=y 写法符合注释#9（不删行、避免 oldconfig 死循环）。
+          echo "CONFIG_PACKAGE_uhttpd=y" >> .config
+          echo "CONFIG_PACKAGE_luci=y" >> .config
           # 只出指定设备：关掉 ALL_PROFILES，指定 DEVICE=y
           if [ -n "${{ inputs.only_device }}" ]; then
             DEV="${{ inputs.only_device }}"
