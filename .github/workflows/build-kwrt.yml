@@ -47,6 +47,12 @@
 #      带 luci-app-* 前端 lua 文件，但 uhttpd/luci 元包未显式选上时，
 #      固件有 LuCI 无 web server，80 端口不开、无 Web 管理页。
 #      → Configure 步骤显式补 CONFIG_PACKAGE_uhttpd=y + CONFIG_PACKAGE_luci=y。
+#   11. 完整 LuCI 与 NAS（2026-12-08 三设备实录）：只补 uhttpd+luci 仍缺
+#      luci-mod-dashboard（不被 luci 元包依赖，dashboard 404）、luci-mod-system
+#      （主题切换/在线升级）、常用 app。K3/x86-64 要 NAS 时内核模块 =m 只出
+#      ipk 不进 rootfs，必须 sed 改 =y。→ Configure 全局补完整 LuCI 核心模块
+#      + ddns/wol/upnp/ttyd/filetransfer/qos；bcm53xx/x86_64 分支补 kmod=y 与
+#      samba4/minidlna/transmission/hd-idle。
 
 name: Build Kwrt
 
@@ -196,13 +202,36 @@ jobs:
             echo "CONFIG_PACKAGE_luci-app-openclash=y" >> .config
             echo "CONFIG_PACKAGE_kmod-tun=y" >> .config
           fi
-          # LuCI Web 界面承载：devices/common/.config 会带 luci-app-* 前端 lua 文件，
-          # 但 uhttpd（web server）与 luci 元包未显式选上时，固件只有 lua 文件而
-          # 无服务承载，80 端口不开、无 Web 管理页（.119 实机 run 实证：AC2100
-          # 刷入后 SSH 正常但 80 关闭，opkg 显示 luci-base/app 全在、独缺 uhttpd）。
-          # 显式补选，保证镜像自带 LuCI；=y 写法符合注释#9（不删行、避免 oldconfig 死循环）。
+          # ---- 完整 LuCI + Web 服务（2026-12-08 三设备实录收敛）----
+          # devices/common/.config 只启最小 LuCI（luci-base + 少量 app），缺：
+          #   ① uhttpd：Web server，缺则 80 端口不开（AC2100 实机实证）
+          #   ② luci 元包：经 luci-light → luci-mod-admin-full 拉入核心模块
+          #   ③ luci-mod-dashboard：不被 luci 元包依赖，不开则 /admin/status/dashboard 404
+          #   ④ luci-mod-system：主题切换 + 在线升级页 /admin/system/flash
+          #   ⑤ 常用功能 app：ddns/wol/upnp/ttyd/filetransfer/qos
+          # 全部用 =y 追加（注释#9：不删行，避免 oldconfig 死循环）。
           echo "CONFIG_PACKAGE_uhttpd=y" >> .config
           echo "CONFIG_PACKAGE_luci=y" >> .config
+          echo "CONFIG_PACKAGE_luci-mod-dashboard=y" >> .config
+          echo "CONFIG_PACKAGE_luci-mod-system=y" >> .config
+          for app in ddns wol upnp ttyd filetransfer qos; do
+            echo "CONFIG_PACKAGE_luci-app-$app=y" >> .config
+          done
+          # ---- NAS（K3 + x86-64）：kmod =m 只出 ipk 不进 rootfs，必须 =y ----
+          case "$TGT" in
+            bcm53xx|x86_64)
+              for mod in usb-storage fs-ext4 fs-ntfs3 fs-exfat; do
+                sed -i "s/^CONFIG_PACKAGE_kmod-$mod=m$/CONFIG_PACKAGE_kmod-$mod=y/" .config
+                echo "CONFIG_PACKAGE_kmod-$mod=y" >> .config
+              done
+              for pkg in samba4-server luci-app-samba4 minidlna luci-app-minidlna \
+                         transmission-daemon transmission-web luci-app-transmission \
+                         hd-idle luci-app-hd-idle; do
+                echo "CONFIG_PACKAGE_$pkg=y" >> .config
+              done
+              echo "NAS 已加入 $TGT（samba4/minidlna/transmission/hd-idle + kmod=y）"
+              ;;
+          esac
           # 只出指定设备：关掉 ALL_PROFILES，指定 DEVICE=y
           if [ -n "${{ inputs.only_device }}" ]; then
             DEV="${{ inputs.only_device }}"
