@@ -57,6 +57,12 @@ Kwrt 25.12 自编译路由器固件 - 总说明
 8. 电脑改回 DHCP 或手动 10.0.0.x, 访问 http://10.0.0.1, 密码 root
 9. 第一件事: 改 LAN IP 到主网段, 再插 WAN
 
+【K3 屏幕（k3screenctrl）】
+files/ 目录预置了修复版 k3screenctrl（软浮点静态二进制 + DSA 适配脚本），
+编译 bcm53xx-K3 时自动覆盖进 rootfs，并通过 /etc/rc.d/S99k3screenctrl 开机自启。
+devices overlay 自带的 2020 老二进制在 K3 的无 VFP Cortex-A9 上会段错误导致屏幕不亮，
+此 overlay 即针对该问题；只在 K3 构建注入，AC2100 / x86-64 不受影响。
+
 【刷小米 AC2100 (ramips/mt7621) - 原厂固件路线】
 注意: 圆柱形 = 小米 AC2100 (mi-router-ac2100), 扁横条 = 红米 AC2100
 两款固件不通用! 编译包出来后确认文件名对应机型。
