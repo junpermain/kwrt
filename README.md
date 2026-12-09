@@ -96,6 +96,8 @@ yml 内置本地踩坑修复:
   3. x86 专属 xtsproxy 符号种进 x86 配置
   4. 依赖补 automake/autoconf/libtool (fullcone 补丁改了 Makefile.am,
      不开 automake 会在 libnftnl 处 Error 127)
+  5. K3 骨架上游删除（2026-12-08 commit ff0bb43）：bcm53xx-K3 固定到
+     删除前已验证提交 8461dfbe，其他目标仍跟踪 25.12 分支。
   注: 这是"理论版" yml - 等三锅全部跑通拿到实锤再升级成
       "固定 config-6.12 覆盖" + build_dir 缓存版, 更稳。
 

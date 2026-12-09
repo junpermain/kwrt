@@ -53,6 +53,9 @@
 #      ipk 不进 rootfs，必须 sed 改 =y。→ Configure 全局补完整 LuCI 核心模块
 #      + ddns/wol/upnp/ttyd/filetransfer/qos；bcm53xx/x86_64 分支补 kmod=y 与
 #      samba4/minidlna/transmission/hd-idle。
+#   12. K3 骨架被上游删除（2026-12-08 22:09 commit ff0bb43）：25.12 分支最新版
+#      已无 devices/bcm53xx，K3 构建在 Apply devices overlay 直接失败。
+#      → bcm53xx-K3 固定到删除前已验证提交 8461dfbe；其他目标仍跟踪 25.12。
 
 name: Build Kwrt
 
@@ -97,12 +100,17 @@ jobs:
             x86-64)        echo "dir=x86_64"      >> $GITHUB_OUTPUT ;;
             *) echo "dir=${{ inputs.target }}" >> $GITHUB_OUTPUT ;;
           esac
+          REF="${{ env.KWRT_REF }}"
+          if [ "${{ inputs.target }}" = "bcm53xx-K3" ]; then
+            REF="8461dfbe9f8ff49f23f03a65fcbba1bd42a524dd"
+          fi
+          echo "kwrt_ref=$REF" >> $GITHUB_OUTPUT
 
       - name: Checkout build skeleton
         uses: actions/checkout@v4
         with:
           repository: kiddin9/Kwrt
-          ref: ${{ env.KWRT_REF }}
+          ref: ${{ steps.tgt.outputs.kwrt_ref }}
 
       - name: Free disk space
         uses: coder-xiaomo/free-disk-space@main
