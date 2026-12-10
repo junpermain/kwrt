@@ -263,17 +263,21 @@ jobs:
             echo 'CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_xiaomi_mi-router-ac2100=y' >> .config
             echo 'mt7621: 默认仅编译 xiaomi_mi-router-ac2100（避免 16MB 机型镜像超限）'
           fi
-          # ---- iStore 应用商店（linkease/istore）----
+          # ---- iStore 应用商店：仅 x86-64 集成 ----
+          # 官方源只覆盖 x86_64/arm64；AC2100(mips)/K3(armv7 32bit) 编入也无在线插件，故跳过。
           # diy.sh 已完成 feeds update -a / install -a；此处增量追加 istore 源，
           # 只 update/install 该源，不动其它 feeds，避免重复全量拉取。
-          if ! grep -q 'linkease/istore' feeds.conf.default; then
-            echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
+          if [ "$TGT" = "x86_64" ]; then
+            if ! grep -q 'linkease/istore' feeds.conf.default; then
+              echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
+            fi
+            ./scripts/feeds update istore
+            ./scripts/feeds install -a -p istore
+            # 选中商店主体 + 后台任务库；luci-compat 已在 common/.config
+            echo 'CONFIG_PACKAGE_luci-app-store=y' >> .config
+            echo 'CONFIG_PACKAGE_luci-lib-taskd=y' >> .config
+            echo 'iStore 已集成（仅 x86-64）'
           fi
-          ./scripts/feeds update istore
-          ./scripts/feeds install -a -p istore
-          # 选中商店主体 + 后台任务库；luci-compat 已在 common/.config
-          echo 'CONFIG_PACKAGE_luci-app-store=y' >> .config
-          echo 'CONFIG_PACKAGE_luci-lib-taskd=y' >> .config
           make defconfig
 
       - name: Checkout verified kernel configs (golden, from .119)
